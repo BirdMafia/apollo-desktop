@@ -36,6 +36,14 @@ def rms(block: np.ndarray) -> float:
     return float(np.sqrt(np.mean(samples * samples)))
 
 
+def voice_level(block: np.ndarray, threshold: float) -> float:
+    """Loudness from 0 (at the room's noise floor) to 1 (loud speech), on a log scale like a VU meter."""
+    level = rms(block)
+    if level <= threshold * 0.5:
+        return 0.0
+    return float(min(1.0, np.log10(level / (threshold * 0.5)) / np.log10(60)))
+
+
 def strip_wake_word(text: str, wake_word: str) -> str:
     pattern = rf"^\s*(?:hey\s+|ok(?:ay)?\s+)?{re.escape(wake_word)}\b[\s,.!?:-]*"
     return re.sub(pattern, "", text, flags=re.I).strip()
@@ -76,6 +84,7 @@ class Listener:
         vosk_model_dir: Path,
         whisper_model: str,
         always_listening: bool,
+        on_level: Callable[[float], None] | None = None,
     ):
         self.on_request = on_request
         self.on_wake = on_wake
@@ -84,6 +93,7 @@ class Listener:
         self.vosk_model_dir = vosk_model_dir
         self.whisper_model_name = whisper_model
         self.always_listening = always_listening
+        self.on_level = on_level or (lambda _level: None)  # mic loudness 0..1 while you talk (for the popup)
         self._audio: "queue.Queue[np.ndarray]" = queue.Queue()
         self._triggered = threading.Event()
         self._stop = threading.Event()
@@ -194,8 +204,10 @@ class Listener:
             except queue.Empty:
                 break
             chunks.append(block)
+            self.on_level(voice_level(block, detector.threshold))
             if detector.feed(block):
                 break
+        self.on_level(0.0)
         if not detector.heard_speech:
             return np.zeros(0, dtype=np.int16)
         return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.int16)

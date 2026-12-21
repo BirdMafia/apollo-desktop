@@ -18,11 +18,11 @@ There's also a typed chat window for when you don't want to talk.
 
 ## Talking back, or text only
 
-When you ask Apollo something by voice, a minimal popup appears at the bottom of your screen, like Skydive. It shows the Apollo Threads planet badge in white outline:
+When you say "Apollo", the white planet badge appears at the top center of your screen, the way Skydive does it:
 
-- **Listening:** only the badge shows, with a soft white ring pulsing around it.
-- **Thinking:** a small white moon circles the planet.
-- **Answer:** a plain dark card appears beside the badge and types the reply out. A small tag above it shows the space, for example APOLLO · PERSONAL.
+- **While you talk:** white "cloudy bits" swirl between the badge's outline and a second white ring. They swell with the loudness of your voice, like a music visualizer.
+- **While Apollo thinks:** the cloudy bits turn red and drift on their own.
+- **The answer:** plain white text types itself out in a slim black bar under the badge, with no labels.
 
 The popup stays up until you acknowledge it. Click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. If you don't acknowledge it, it fades out after a minute. Apollo also says the answer out loud, and you can turn that off:
 

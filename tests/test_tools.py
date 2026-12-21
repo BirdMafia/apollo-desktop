@@ -122,3 +122,14 @@ def test_speech_end_detector():
     silent = SpeechEndDetector(noise_floor=100)
     stops = [silent.feed(quiet) for _ in range(int(5 * SAMPLE_RATE / 4000))]
     assert stops[-1] and not silent.heard_speech
+
+
+def test_voice_level_scale():
+    from apollo.voice.listen import voice_level
+
+    quiet = np.full(4000, 50, dtype=np.int16)
+    talk = np.full(4000, 2000, dtype=np.int16)
+    shout = np.full(4000, 20000, dtype=np.int16)
+    assert voice_level(quiet, 300) == 0.0
+    assert 0.2 < voice_level(talk, 300) < 1.0
+    assert voice_level(shout, 300) == 1.0

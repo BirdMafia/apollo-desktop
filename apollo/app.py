@@ -205,6 +205,7 @@ class ApolloApp:
             vosk_model_dir=data_dir() / "models" / VOSK_MODEL_DIRNAME,
             whisper_model=self.settings.whisper_model,
             always_listening=self.settings.always_listening,
+            on_level=self.overlay.set_level,
         )
         self.listener.start()
         try:
