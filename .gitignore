@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.log
+.env
+settings.json
+spending.json
+notes.json
+reminders.json
+models/
