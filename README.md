@@ -18,11 +18,11 @@ There's also a typed chat window for when you don't want to talk.
 
 ## Talking back, or text only
 
-When you say "Apollo", the white planet badge appears at the top center of your screen, the way Skydive does it:
+When you say "Apollo", the white planet badge appears at the top center of your screen, with an inner and an outer white outline. Nothing moves until you start talking.
 
-- **While you talk:** white "cloudy bits" swirl between the badge's outline and a second white ring. They swell with the loudness of your voice, like a music visualizer.
-- **While Apollo thinks:** the cloudy bits turn red and drift on their own.
-- **The answer:** plain white text types itself out in a slim black bar under the badge, with no labels.
+- **While you talk:** layered white waves ripple out from the badge in every direction, between the two outlines, and follow the loudness of your voice like a music visualizer.
+- **While Apollo thinks:** the waves turn black and move on their own.
+- **The answer:** plain white text types itself out in a round black bubble under the badge. The bubble is sized to the words, with no empty space.
 
 The popup stays up until you acknowledge it. Click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. If you don't acknowledge it, it fades out after a minute. Apollo also says the answer out loud, and you can turn that off:
 
