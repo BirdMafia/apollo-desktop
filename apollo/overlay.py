@@ -3,7 +3,7 @@
 A round planet badge sits at the bottom of the screen with a message card
 beside it: black card, red and white mountain peaks, bold italic type.
 
-- Listening: the badge's red halo pulses.
+- Listening: a white halo pulses around the badge.
 - Thinking: a small red moon orbits the planet's ring.
 - Answer: the card shows the reply, then the popup fades out by itself.
 
@@ -112,7 +112,7 @@ class Overlay:
         # Badge, vertically centered on the card
         bx, by = BADGE / 2, total_h / 2
         r = BADGE / 2 - 9  # leaves room for the pulsing halo
-        c.create_oval(bx - r - 3, by - r - 3, bx + r + 3, by + r + 3, outline=RED, width=3, tags="halo")
+        c.create_oval(bx - r - 3, by - r - 3, bx + r + 3, by + r + 3, outline="", width=3, tags="halo")  # only shows while listening
         c.create_oval(bx - r, by - r, bx + r, by + r, fill=BLACK, outline=WHITE, width=2)
         self._draw_planet(bx, by, r * 0.42)
 
@@ -175,9 +175,8 @@ class Overlay:
         c.delete("moon")
         if self._mode == "listening":
             pulse = (math.sin(self._frame / 3) + 1) / 2
-            c.itemconfigure("halo", width=2 + pulse * 4)
+            c.itemconfigure("halo", width=1 + pulse * 4, outline=WHITE)
         elif self._mode == "thinking":
-            c.itemconfigure("halo", width=3)
             cx, cy, rx, ry, tilt = self._ring
             t = (self._frame / 8) % (2 * math.pi)
             x, y = ring_points(cx, cy, rx, ry, tilt, t, t, steps=1)[:2]
