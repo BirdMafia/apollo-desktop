@@ -1,4 +1,4 @@
-"""Notes and reminders, kept as small JSON files in Apollo's data folder."""
+"""Reminders, kept as a small JSON file in Apollo's data folder."""
 
 from __future__ import annotations
 
@@ -27,27 +27,6 @@ class JsonList:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(items, indent=2), encoding="utf-8")
         tmp.replace(self.path)
-
-
-class Notes(JsonList):
-    def add(self, text: str) -> dict:
-        with self._lock:
-            items = self.load()
-            note = {"id": uuid.uuid4().hex[:6], "text": text, "created": datetime.now().isoformat(timespec="minutes")}
-            items.append(note)
-            self.save(items)
-            return note
-
-    def all(self) -> list[dict]:
-        with self._lock:
-            return self.load()
-
-    def delete(self, note_id: str) -> bool:
-        with self._lock:
-            items = self.load()
-            kept = [n for n in items if n["id"] != note_id]
-            self.save(kept)
-            return len(kept) != len(items)
 
 
 class Reminders(JsonList):

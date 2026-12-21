@@ -7,13 +7,53 @@ A voice assistant for your Windows desktop, powered by Claude. Say **"Apollo"**,
 - Open apps and websites ("Apollo, open Spotify")
 - Answer questions, and search the web for news, weather, scores and prices
 - Find and open files in Desktop, Documents and Downloads
-- Notes and spoken reminders ("remind me in 20 minutes to check the oven")
+- Remembers what matters, in a memory vault you can open in Obsidian (see below)
+- Spoken reminders ("remind me in 20 minutes to check the oven")
 - Play, pause, skip and change the volume
 - Check your PC's CPU, memory, disk space and battery
 - Run scripts you've approved (put `.ps1`, `.bat` or `.py` files in the Apollo scripts folder)
 - Tell you how much of this month's API credit it has used
 
 There's also a typed chat window for when you don't want to talk.
+
+## Talking back, or text only
+
+When you ask Apollo something by voice, its answer pops up as a caption at the bottom of your screen, like Skydive. It also says the answer out loud. You can turn the voice off and keep just the caption:
+
+- **Say it:** "stop talking" or "text only" turns the voice off. "Talk to me" or "voice on" turns it back on. These commands are handled on your PC and don't use any credit.
+- **Or use the tray menu:** tick or untick **Speak replies**. **Show popup** turns the caption on or off.
+
+## Memory and spaces
+
+Apollo keeps long-term notes as plain Markdown files in `Documents\Apollo Vault`. Point Obsidian at that folder ("Open folder as vault") to browse or edit them.
+
+```
+Apollo Vault/
+  Profile/About me.md     who you are. Every space can read it.
+  Personal/               everyday life, hobbies, fun
+  Business/               work, ShoeBae, clients, money-making
+  Private/                health, family, anything sensitive
+  Imported/<space>/       your imported ChatGPT chats, sorted by space
+```
+
+- **Spaces keep things separate.** In a space, Apollo only sees that space's notes plus your profile.
+- **Switching spaces:** say "switch to business" or "private mode", or pick a space from the tray menu. Apollo can also move between Personal and Business by itself when a request clearly belongs in the other one.
+- **Private is locked.** Apollo only goes into Private when you ask, and Private notes never show up in the other spaces.
+- **Apollo remembers on its own.** When you mention something lasting, like a project update, a preference or a person, it adds that to the right note. Before it answers, it looks up matching notes on your PC (free) and passes them to Claude with your request.
+- **Forgetting:** say "forget my note about X". The note moves to `.trash`, so you can still get it back.
+
+### Bring over what ChatGPT knows about you
+
+1. **The quick summary.** In ChatGPT, ask: *"Write a detailed profile of me from everything you remember: who I am, my work and businesses, projects, goals, preferences, and how I like answers. Use headings."* Paste the answer into `Profile/About me.md`.
+2. **Your full chat history (optional).** In ChatGPT, go to **Settings → Data controls → Export data**. ChatGPT emails you a zip file. Then run:
+
+   ```powershell
+   .venv\Scripts\python.exe -m apollo --import-chatgpt "$HOME\Downloads\chatgpt-export.zip" --sort
+   ```
+
+   `--sort` has Haiku file each chat into Business, Private or Personal. That costs about 10 cents for 500 chats. Without `--sort`, every chat goes into Personal for free.
+
+Your notes stay on your PC. Apollo only sends a note to Claude when the note is relevant to a request.
 
 ## How it picks a model
 
@@ -53,7 +93,7 @@ The first time you speak to Apollo, it downloads the speech-to-text model (about
 
 - **Talk:** say "Apollo" and then your request, all in one breath. You can also press **Ctrl+Alt+Space**.
 - **Type:** open the chat window from the tray icon (the gold circle).
-- **Tray menu:** Talk now, Open chat, Spending this month, Pause listening, Open Apollo folder, and Quit.
+- **Tray menu:** Talk now, Open chat, Spending this month, Space, Open memory vault, Speak replies, Show popup, Pause listening, Open Apollo folder, and Quit.
 
 Other ways to run it:
 
@@ -63,13 +103,14 @@ Other ways to run it:
 .venv\Scripts\python.exe -m apollo --check     # test the API connection
 .venv\Scripts\python.exe -m apollo --spending  # this month's spending
 .venv\Scripts\python.exe -m apollo --set-key   # change the saved API key
+.venv\Scripts\python.exe -m apollo --import-chatgpt export.zip --sort   # import ChatGPT history
 ```
 
 ## Privacy
 
 - Listening for "Apollo" and turning your speech into text both happen on your PC. Your audio never leaves your computer.
-- Only the text of a request goes to Anthropic's API.
-- Settings, notes, reminders, spending and logs stay in `%APPDATA%\Apollo`.
+- Only the text of a request goes to Anthropic's API, along with any memory notes that match it.
+- Settings, reminders, spending and logs stay in `%APPDATA%\Apollo`. Memory notes stay in `Documents\Apollo Vault`.
 
 ## Settings
 
@@ -85,6 +126,11 @@ Edit `%APPDATA%\Apollo\settings.json`, then restart Apollo.
 | `whisper_model` | `base.en` | `tiny.en` is faster; `small.en` is more accurate |
 | `voice` | `default` | Part of a Windows voice name, such as `Zira` or `David` |
 | `home_location` | empty | Your city, for weather and "near me" |
+| `speak_replies` | `true` | Say answers out loud. Set to `false` for text only. |
+| `show_popup` | `true` | Show the caption at the bottom of the screen |
+| `vault_dir` | `Documents\Apollo Vault` | Where memory notes are kept |
+| `spaces` | Personal, Business, Private | Memory spaces. You can add your own. |
+| `default_space` | `Personal` | The space Apollo starts in |
 | `search_dirs` | Desktop, Documents, Downloads | Folders that file search looks in |
 | `scripts_dir` | `%APPDATA%\Apollo\scripts` | Scripts Apollo is allowed to run |
 

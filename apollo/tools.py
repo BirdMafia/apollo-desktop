@@ -22,7 +22,8 @@ from typing import Any, Callable
 
 from .config import Settings
 from .spend import SpendMeter
-from .stores import Notes, Reminders
+from .stores import Reminders
+from .vault import Vault
 
 IS_WINDOWS = os.name == "nt"
 
@@ -149,9 +150,10 @@ def _press_media_key(action: str) -> None:
 
 
 class Toolbox:
-    def __init__(self, settings: Settings, notes: Notes, reminders: Reminders, meter: SpendMeter):
+    def __init__(self, settings: Settings, vault: Vault, reminders: Reminders, meter: SpendMeter):
         self.settings = settings
-        self.notes = notes
+        self.vault = vault
+        self.space = vault.match_space(settings.default_space) or vault.spaces[0]
         self.reminders = reminders
         self.meter = meter
         self.tools: dict[str, Tool] = {t.name: t for t in self._build()}
@@ -237,18 +239,30 @@ class Toolbox:
         _launch(str(target))
         return f"Opened {target.name}."
 
-    def save_note(self, text: str) -> str:
-        note = self.notes.add(text)
-        return f"Saved note {note['id']}."
+    def remember(self, title: str, content: str, tags: list[str]) -> str:
+        path = self.vault.remember(self.space, title, content, tags)
+        return f"Saved to {self.space}/{path.stem}."
 
-    def list_notes(self) -> str:
-        notes = self.notes.all()
-        return json.dumps(notes[-30:]) if notes else "No notes yet."
+    def search_memory(self, query: str) -> str:
+        hits = self.vault.search(self.space, query, limit=6)
+        if not hits:
+            return f"Nothing in {self.space} memory matches {query!r}."
+        return json.dumps([{"note": h.title, "snippet": h.snippet} for h in hits])
 
-    def delete_note(self, note_id: str) -> str:
-        if self.notes.delete(note_id):
-            return "Deleted."
-        raise ToolError(f"No note with id {note_id}.")
+    def read_memory(self, title: str) -> str:
+        text = self.vault.read(self.space, title)
+        if text is None:
+            raise ToolError(f"No note called {title!r} in {self.space}. Try search_memory.")
+        return text[-8000:]
+
+    def list_memory(self) -> str:
+        titles = self.vault.note_titles(self.space)
+        return json.dumps({"space": self.space, "notes": titles}) if titles else f"No notes in {self.space} yet."
+
+    def forget_memory(self, title: str) -> str:
+        if self.vault.forget(self.space, title):
+            return f"Moved {title} to the vault's trash folder."
+        raise ToolError(f"No note called {title!r} in {self.space}.")
 
     def set_reminder(self, message: str, minutes_from_now: float | None, at_time: str | None) -> str:
         now = datetime.now()
@@ -368,9 +382,40 @@ class Toolbox:
                 _schema({"path": {"type": "string", "description": "Full path from find_files"}}, ["path"]),
                 self.open_file,
             ),
-            Tool("save_note", "Save a short note for the user.", _schema({"text": {"type": "string"}}, ["text"]), self.save_note),
-            Tool("list_notes", "List the user's saved notes (newest last).", _schema(), self.list_notes),
-            Tool("delete_note", "Delete a note by id.", _schema({"note_id": {"type": "string"}}, ["note_id"]), self.delete_note),
+            Tool(
+                "remember",
+                "Save something worth remembering to long-term memory in the current space: facts about the user, "
+                "preferences, people, project progress, decisions. Adds to the note if the title already exists, "
+                "so reuse titles (one note per project, person or topic).",
+                _schema(
+                    {
+                        "title": {"type": "string", "description": "Note title, e.g. 'ShoeBae' or 'Gym routine'"},
+                        "content": {"type": "string", "description": "What to remember, written as a short note"},
+                        "tags": {"type": "array", "items": {"type": "string"}},
+                    },
+                    ["title", "content", "tags"],
+                ),
+                self.remember,
+            ),
+            Tool(
+                "search_memory",
+                "Search long-term memory in the current space (plus the user's profile) by keywords.",
+                _schema({"query": {"type": "string"}}, ["query"]),
+                self.search_memory,
+            ),
+            Tool(
+                "read_memory",
+                "Read a whole memory note by its title.",
+                _schema({"title": {"type": "string"}}, ["title"]),
+                self.read_memory,
+            ),
+            Tool("list_memory", "List the memory notes in the current space, newest first.", _schema(), self.list_memory),
+            Tool(
+                "forget_memory",
+                "Delete a memory note the user asks you to forget (it goes to the vault's trash folder).",
+                _schema({"title": {"type": "string"}}, ["title"]),
+                self.forget_memory,
+            ),
             Tool(
                 "set_reminder",
                 "Set a spoken reminder. Give minutes_from_now OR at_time (24-hour HH:MM today/tomorrow, or "

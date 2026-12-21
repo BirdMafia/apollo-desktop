@@ -11,10 +11,12 @@ from pathlib import Path
 import anthropic
 
 from .brain import Brain, Reply, friendly_error
-from .config import Settings, data_dir, load_settings
+from .commands import parse_voice_toggle
+from .config import Settings, data_dir, load_settings, save_settings
 from .spend import SpendMeter
-from .stores import Notes, Reminders
+from .stores import Reminders
 from .tools import Toolbox
+from .vault import Vault
 
 log = logging.getLogger("apollo")
 
@@ -57,14 +59,16 @@ def make_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(max_retries=2, timeout=120.0)
 
 
-def build_core(settings: Settings, on_reminder=None, on_status=None) -> tuple[Brain, Reminders, SpendMeter]:
+def build_core(
+    settings: Settings, on_reminder=None, on_status=None, on_space=None
+) -> tuple[Brain, Reminders, SpendMeter]:
     home = data_dir()
     meter = SpendMeter(home / "spending.json", settings.soft_limit, settings.hard_limit, settings.monthly_budget)
-    notes = Notes(home / "notes.json")
+    vault = Vault(settings.resolved_vault_dir(), settings.spaces)
     reminders = Reminders(home / "reminders.json", on_due=on_reminder)
-    toolbox = Toolbox(settings, notes, reminders, meter)
+    toolbox = Toolbox(settings, vault, reminders, meter)
     client = make_client()
-    brain = Brain(client, toolbox, meter, settings, on_status=on_status)
+    brain = Brain(client, toolbox, meter, settings, on_status=on_status, on_space=on_space)
     return brain, reminders, meter
 
 
@@ -101,13 +105,18 @@ class ApolloApp:
         import tkinter as tk
 
         from .chat_window import ChatWindow
+        from .overlay import Overlay
         from .voice.speak import Speaker
 
         self.speaker = Speaker(self.settings.voice, self.settings.speech_rate)
         self.root = tk.Tk()
         self.window = ChatWindow(self.root, self.settings.assistant_name, on_send=lambda t: self.submit(t, spoken=False))
+        self.overlay = Overlay(self.root, enabled=self.settings.show_popup)
         self.brain, self.reminders, self.meter = build_core(
-            self.settings, on_reminder=self._reminder_due, on_status=self.window.set_status
+            self.settings,
+            on_reminder=self._reminder_due,
+            on_status=self.window.set_status,
+            on_space=lambda space: self.window.set_status(f"Space: {space}"),
         )
         self.listener = None
 
@@ -116,33 +125,60 @@ class ApolloApp:
         self.window.add_user(text)
         self._requests.put((text, spoken))
 
+    def set_speak_replies(self, on: bool) -> None:
+        self.settings.speak_replies = on
+        save_settings(self.settings)
+
+    def set_popup(self, on: bool) -> None:
+        self.settings.show_popup = on
+        self.overlay.enabled = on
+        if not on:
+            self.overlay.hide()
+        save_settings(self.settings)
+
+    def _deliver(self, answer: str, spoken: bool, meta: str = "") -> None:
+        """Show the answer everywhere it should go, and say it if voice replies are on."""
+        self.window.add_reply(answer, meta)
+        if spoken:
+            self.overlay.show(self.settings.assistant_name, answer)
+            if self.settings.speak_replies:
+                self.speaker.say(answer)
+
     def _worker(self) -> None:
         while True:
             text, spoken = self._requests.get()
+            toggle = parse_voice_toggle(text)
+            if toggle is not None:
+                self.set_speak_replies(toggle)
+                answer = "Okay, I'll talk back again." if toggle else "Okay, text only. I'll just show my answers."
+                self.window.add_reply(answer)
+                self.overlay.show(self.settings.assistant_name, answer)
+                if toggle:
+                    self.speaker.say(answer)
+                continue
             self.thinking.set()
             self.window.set_status("Thinking...")
+            if spoken:
+                self.overlay.status(f"\u201c{text}\u201d  Thinking...")
+            meta = ""
             try:
                 reply = self.brain.ask(text, spoken=spoken)
                 answer = reply.text or "Done."
                 if reply.notice:
                     answer = f"{answer} {reply.notice}"
-                self.window.add_reply(answer, describe(reply))
+                meta = describe(reply)
                 log.info("route=%s cost=%.5f escalations=%s", reply.tier.name, reply.cost, reply.escalations)
             except Exception as exc:
                 log.exception("Request failed")
                 answer = friendly_error(exc)
-                self.window.add_reply(answer)
             finally:
                 self.thinking.clear()
-                self.window.set_status("Ready")
-            if spoken:
-                self.speaker.say(answer)
+                self.window.set_status(f"Ready · {self.brain.space} space")
+            self._deliver(answer, spoken, meta)
 
     def _reminder_due(self, reminder: dict) -> None:
         chime("reminder")
-        text = f"Reminder: {reminder['message']}"
-        self.window.add_reply(text)
-        self.speaker.say(text)
+        self._deliver(f"Reminder: {reminder['message']}", spoken=True)
 
     # -- voice ----------------------------------------------------------------------
     def _start_voice(self) -> None:
@@ -156,6 +192,7 @@ class ApolloApp:
         def on_wake():
             chime("wake")
             self.window.set_status("Listening...")
+            self.overlay.status("Listening...")
 
         self.listener = Listener(
             on_request=lambda text: self.submit(text, spoken=True),
@@ -208,7 +245,35 @@ class ApolloApp:
             pystray.MenuItem("Talk now", lambda: self._hotkey()),
             pystray.MenuItem("Open chat", lambda: self.window.show(), default=True),
             pystray.MenuItem("Spending this month", lambda: self.window.add_reply(self.meter.summary()) or self.window.show()),
+            pystray.MenuItem(
+                "Speak replies",
+                lambda: self.set_speak_replies(not self.settings.speak_replies),
+                checked=lambda item: self.settings.speak_replies,
+            ),
+            pystray.MenuItem(
+                "Show popup",
+                lambda: self.set_popup(not self.settings.show_popup),
+                checked=lambda item: self.settings.show_popup,
+            ),
             pystray.MenuItem("Pause listening", toggle_pause, checked=lambda item: self.listening_paused.is_set()),
+            pystray.MenuItem(
+                "Space",
+                pystray.Menu(
+                    *[
+                        pystray.MenuItem(
+                            sp,
+                            (lambda name: lambda: self.brain.switch_space(name))(sp),
+                            checked=(lambda name: lambda item: self.brain.space == name)(sp),
+                            radio=True,
+                        )
+                        for sp in self.brain.toolbox.vault.spaces
+                    ]
+                ),
+            ),
+            pystray.MenuItem(
+                "Open memory vault",
+                lambda: os.startfile(str(self.brain.toolbox.vault.root)) if os.name == "nt" else None,
+            ),
             pystray.MenuItem("Open Apollo folder", lambda: os.startfile(str(data_dir())) if os.name == "nt" else None),
             pystray.MenuItem("Quit", quit_app),
         )
@@ -225,6 +290,6 @@ class ApolloApp:
             self.window.show()
         else:
             self.root.withdraw()
-        hint = f'Say "{self.settings.wake_word.title()}" or press {self.settings.hotkey}.'
+        hint = f'Say "{self.settings.wake_word.title()}" or press {self.settings.hotkey}. You\'re in the {self.brain.space} space.'
         self.window.add_reply(f"{self.settings.assistant_name} is running. {hint}")
         self.root.mainloop()

@@ -37,6 +37,10 @@ class Settings:
     hard_limit: float = 99.0  # above this, Haiku only
     # Highest tier the router may pick on its own: haiku | sonnet | opus | fable
     max_auto_tier: str = "fable"
+    # Say replies out loud (turn off for text-only, like Skydive)
+    speak_replies: bool = True
+    # Floating caption at the bottom of the screen for voice requests
+    show_popup: bool = True
     # Speech to text (runs locally): tiny.en | base.en | small.en
     whisper_model: str = "base.en"
     # Spoken voice: "default" uses the Windows voice; or a voice name substring
@@ -48,6 +52,10 @@ class Settings:
     search_dirs: list[str] = field(default_factory=list)
     # Your city, so the weather and "near me" questions work
     home_location: str = ""
+    # Long-term memory: a folder of Markdown notes (open it in Obsidian as a vault)
+    vault_dir: str = ""
+    spaces: list[str] = field(default_factory=lambda: ["Personal", "Business", "Private"])
+    default_space: str = "Personal"
     # Forget the conversation after this many idle minutes
     conversation_timeout_min: int = 10
 
@@ -55,6 +63,11 @@ class Settings:
         path = Path(self.scripts_dir) if self.scripts_dir else data_dir() / "scripts"
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def resolved_vault_dir(self) -> Path:
+        if self.vault_dir:
+            return Path(self.vault_dir).expanduser()
+        return Path.home() / "Documents" / "Apollo Vault"
 
     def resolved_search_dirs(self) -> list[Path]:
         if self.search_dirs:

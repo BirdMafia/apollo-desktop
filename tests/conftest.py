@@ -10,8 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from apollo.config import Settings  # noqa: E402
 from apollo.spend import SpendMeter  # noqa: E402
-from apollo.stores import Notes, Reminders  # noqa: E402
+from apollo.stores import Reminders  # noqa: E402
 from apollo.tools import Toolbox  # noqa: E402
+from apollo.vault import Vault  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -35,8 +36,13 @@ def meter(tmp_path):
 
 
 @pytest.fixture
-def toolbox(tmp_path, settings, meter):
-    return Toolbox(settings, Notes(tmp_path / "notes.json"), Reminders(tmp_path / "rem.json"), meter)
+def vault(tmp_path):
+    return Vault(tmp_path / "vault")
+
+
+@pytest.fixture
+def toolbox(tmp_path, settings, meter, vault):
+    return Toolbox(settings, vault, Reminders(tmp_path / "rem.json"), meter)
 
 
 # -- a fake Anthropic client ------------------------------------------------------

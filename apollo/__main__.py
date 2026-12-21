@@ -6,6 +6,8 @@
     python -m apollo --set-key  save your API key in Windows Credential Manager
     python -m apollo --check    make sure the API sign-in works (costs a fraction of a cent)
     python -m apollo --spending show this month's API spending
+    python -m apollo --import-chatgpt export.zip [--sort]
+                                import your ChatGPT history into the memory vault
 """
 
 from __future__ import annotations
@@ -69,6 +71,50 @@ def run_check() -> int:
     return 0
 
 
+def import_chatgpt(path: str, sort: bool) -> int:
+    from pathlib import Path
+
+    from .app import make_client
+    from .config import load_settings
+    from .models import HAIKU
+    from .spend import SpendMeter
+    from .vault import Vault, import_chatgpt as do_import
+
+    settings = load_settings()
+    vault = Vault(settings.resolved_vault_dir(), settings.spaces)
+    classify = None
+    if sort:
+        from .config import data_dir
+
+        client = make_client()
+        meter = SpendMeter(data_dir() / "spending.json", settings.soft_limit, settings.hard_limit, settings.monthly_budget)
+        choices = ", ".join(vault.spaces)
+
+        def classify(title: str, text: str) -> str:
+            response = client.messages.create(
+                model=HAIKU.model,
+                max_tokens=600,
+                output_config={"effort": "low"},
+                system=(
+                    f"Sort a chat into one of these spaces: {choices}. Business: work, money-making, clients, "
+                    "side businesses, career. Private: health, relationships, family, finances, anything "
+                    "sensitive. Personal: everything else (hobbies, fun, learning, everyday questions). "
+                    "Reply with the space name only."
+                ),
+                messages=[{"role": "user", "content": f"Title: {title}\n\n{text}"}],
+            )
+            meter.record(response.model, response.usage)
+            answer = "".join(b.text for b in response.content if b.type == "text").strip()
+            print(f"  {answer:<9} {title}")
+            return answer
+
+    counts = do_import(vault, Path(path).expanduser(), classify)
+    total = sum(counts.values())
+    where = ", ".join(f"{n} to {space}" for space, n in sorted(counts.items()))
+    print(f"Imported {total} conversations ({where}) into {vault.root / 'Imported'}.")
+    return 0
+
+
 def set_key() -> int:
     import getpass
 
@@ -92,9 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--window", action="store_true", help="open the chat window on start")
     parser.add_argument("--check", action="store_true", help="test the API sign-in")
     parser.add_argument("--set-key", action="store_true", help="save your API key securely on this PC")
+    parser.add_argument("--import-chatgpt", metavar="EXPORT", help="import a ChatGPT data export (.zip or conversations.json)")
+    parser.add_argument("--sort", action="store_true", help="with --import-chatgpt: sort chats into spaces using Haiku")
     parser.add_argument("--spending", action="store_true", help="show this month's spending")
     args = parser.parse_args(argv)
 
+    if args.import_chatgpt:
+        return import_chatgpt(args.import_chatgpt, args.sort)
     if args.set_key:
         return set_key()
     if args.check:

@@ -24,13 +24,14 @@ def test_unknown_tool_is_error(toolbox):
     assert is_error
 
 
-def test_notes_round_trip(toolbox):
-    toolbox.run("save_note", {"text": "buy shoe trees"})
-    result, _ = toolbox.run("list_notes", {})
-    notes = json.loads(result)
-    assert notes[0]["text"] == "buy shoe trees"
-    _, is_error = toolbox.run("delete_note", {"note_id": notes[0]["id"]})
+def test_memory_round_trip(toolbox):
+    toolbox.run("remember", {"title": "ShoeBae", "content": "Sold Jordan 4s for $310", "tags": ["sneakers"]})
+    result, _ = toolbox.run("search_memory", {"query": "jordan sales"})
+    assert json.loads(result)[0]["note"] == "ShoeBae"
+    assert "ShoeBae" in json.loads(toolbox.run("list_memory", {})[0])["notes"]
+    _, is_error = toolbox.run("forget_memory", {"title": "ShoeBae"})
     assert not is_error
+    assert "Nothing" in toolbox.run("search_memory", {"query": "jordan"})[0]
 
 
 def test_reminder_minutes_and_clock(toolbox):

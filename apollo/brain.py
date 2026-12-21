@@ -24,6 +24,7 @@ from .config import Settings
 from .models import BY_NAME, HAIKU, OPUS, TIERS, Tier
 from .spend import SpendMeter
 from .tools import Toolbox
+from .vault import PRIVATE
 
 MAX_TOOL_ROUNDS = 12
 MAX_HISTORY_MESSAGES = 20
@@ -42,6 +43,12 @@ ESCALATE_GUIDE = {
 # "use opus, ...", "ask fable: ...", "hey use sonnet for this ..."
 _OVERRIDE_RE = re.compile(r"^\s*(?:please\s+)?(?:use|ask|switch to|with)\s+(haiku|sonnet|opus|fable)\b[\s,:.-]*", re.I)
 _THINK_HARD_RE = re.compile(r"\b(think (?:really )?hard|think deeply|take your time)\b", re.I)
+_SWITCH_RE = re.compile(
+    r"^\s*(?:(?:let'?s\s+)?(?:switch|go|change|move|jump)\s+(?:over\s+|back\s+)?(?:to|into)\s+(?:my\s+|the\s+)?(\w+)"
+    r"(?:\s+(?:mode|space|stuff|side))?|(\w+)\s+mode)\s*[.!]?\s*$",
+    re.I,
+)
+RECALL_MIN_SCORE = 4.0
 _QUICK_RE = re.compile(r"^\s*(?:quick(?:ly)?|quick answer)\b[\s,:.-]*", re.I)
 
 
@@ -84,11 +91,20 @@ class Escalate(Exception):
         self.cost = cost  # what the abandoned attempt cost
 
 
-def system_prompt(settings: Settings) -> str:
+def system_prompt(settings: Settings, space: str = "Personal", profile: str = "", spaces: list[str] | None = None) -> str:
     location = f" The user lives in {settings.home_location}." if settings.home_location else ""
+    about = f"\n\nWhat the user has told you about themselves:\n<profile>\n{profile}\n</profile>" if profile else ""
+    space_list = ", ".join(spaces or [])
     return (
         f"You are {settings.assistant_name}, a personal voice assistant running on the user's Windows PC."
-        f"{location}\n\n"
+        f"{location}{about}\n\n"
+        f"Memory: you keep long-term notes in a vault split into spaces ({space_list}). You are in the "
+        f"{space} space and can only see its notes and the profile. Messages may begin with a [memory] block of "
+        "notes that matched the request; use them, and use search_memory or read_memory when you need more. "
+        "When the user shares something lasting (a fact about them, a preference, a person, progress or a "
+        "decision on a project), save it with remember, quietly, without making a big deal of it. Never repeat "
+        "Private notes outside the Private space. If a request clearly belongs in another space, call "
+        "switch_space first; only go into Private when the user asks for it.\n\n"
         "Each user message starts with [spoken] or [typed]. For [spoken] requests your reply is read aloud: "
         "answer in one to three short sentences of plain speech, with no markdown, lists, links or emoji, and "
         "say numbers the way a person would. For [typed] requests you may use short markdown and more detail.\n\n"
@@ -124,6 +140,35 @@ def escalate_tool(current: Tier, ceiling: Tier) -> dict | None:
     }
 
 
+def switch_space_tool(spaces: list[str], current: str) -> dict | None:
+    options = [sp for sp in spaces if sp != current]
+    if not options:
+        return None
+    return {
+        "name": "switch_space",
+        "description": "Move to another memory space so the right notes are used. The conversation starts fresh there.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"space": {"type": "string", "enum": options}},
+            "required": ["space"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    }
+
+
+def parse_switch(text: str, spaces: list[str]) -> str | None:
+    """'switch to business', 'private mode', 'go back to personal stuff' -> space name."""
+    match = _SWITCH_RE.match(text)
+    if not match:
+        return None
+    word = (match.group(1) or match.group(2) or "").lower()
+    for space in spaces:
+        if space.lower().startswith(word) or word.startswith(space.lower()):
+            return space
+    return None
+
+
 def _text_of(content: list[Any]) -> str:
     return "".join(getattr(b, "text", "") for b in content if getattr(b, "type", None) == "text").strip()
 
@@ -136,16 +181,29 @@ class Brain:
         meter: SpendMeter,
         settings: Settings,
         on_status: Callable[[str], None] | None = None,
+        on_space: Callable[[str], None] | None = None,
     ):
         self.client = client
         self.toolbox = toolbox
         self.meter = meter
         self.settings = settings
         self.on_status = on_status or (lambda _msg: None)
+        self.on_space = on_space or (lambda _space: None)
         self.history: list[dict] = []
         self._last_activity = 0.0
+        self._user_text = ""
 
     # -- public ---------------------------------------------------------------
+    @property
+    def space(self) -> str:
+        return self.toolbox.space
+
+    def switch_space(self, space: str) -> None:
+        if space != self.toolbox.space:
+            self.toolbox.space = space
+            self.history.clear()  # a fresh conversation in the new space
+            self.on_space(space)
+
     def reset(self) -> None:
         self.history.clear()
 
@@ -154,7 +212,14 @@ class Brain:
             self.history.clear()
         self._last_activity = time.monotonic()
 
+        # "Switch to business" is handled right here, for free.
+        target = parse_switch(text, self.toolbox.vault.spaces)
+        if target:
+            self.switch_space(target)
+            return Reply(f"Okay, {target} space.", HAIKU, 0.0)
+
         plan = plan_route(text)
+        self._user_text = plan.text
         auto_ceiling = BY_NAME.get(self.settings.max_auto_tier, TIERS[-1])
         ceiling = self.meter.ceiling()
         if not plan.forced and auto_ceiling.rank < ceiling.rank:
@@ -165,12 +230,13 @@ class Brain:
             notice = f"I used {tier.name.title()} because this month's credit is nearly used up."
 
         user_content = f"[{'spoken' if spoken else 'typed'}] {plan.text}"
+        recall = self._recall(plan.text)
         total_cost = 0.0
         escalations: list[str] = []
         while True:
             can_escalate = plan.allow_escalation and tier.rank < ceiling.rank
             try:
-                text_out, cost = self._run_turn(tier, user_content, ceiling if can_escalate else tier)
+                text_out, cost = self._run_turn(tier, recall + user_content, ceiling if can_escalate else tier)
                 total_cost += cost
                 break
             except Escalate as esc:
@@ -185,11 +251,30 @@ class Brain:
         return Reply(text_out, tier, total_cost, escalations, notice)
 
     # -- internals --------------------------------------------------------------
+    def _recall(self, text: str) -> str:
+        """Notes that match the request, found locally, attached so the model starts with context."""
+        hits = [h for h in self.toolbox.vault.search(self.space, text, limit=3) if h.score >= RECALL_MIN_SCORE]
+        if not hits:
+            return ""
+        lines = "\n".join(f"- {h.title}: {h.snippet}" for h in hits)
+        return f"[memory]\n{lines}\n[/memory]\n"
+
+    def _model_switch(self, target_name: str) -> tuple[str, bool]:
+        target = self.toolbox.vault.match_space(target_name)
+        if not target:
+            return f"There's no {target_name} space.", True
+        if target == PRIVATE and "private" not in self._user_text.lower():
+            return "Only the user can open the Private space. Stay in this space.", True
+        self.switch_space(target)
+        return f"Now in the {target} space. Its notes are available to search.", False
+
     def _request(self, tier: Tier, messages: list[dict], tools: list[dict], container: str | None) -> Any:
         kwargs: dict[str, Any] = {
             "model": tier.model,
             "max_tokens": tier.max_tokens,
-            "system": system_prompt(self.settings),
+            "system": system_prompt(
+                self.settings, self.space, self.toolbox.vault.profile_text(), self.toolbox.vault.spaces
+            ),
             "messages": messages,
             "tools": tools,
             "output_config": {"effort": tier.effort},
@@ -209,6 +294,9 @@ class Brain:
         esc_tool = escalate_tool(tier, ceiling)
         if esc_tool:
             tools.append(esc_tool)
+        sw_tool = switch_space_tool(self.toolbox.vault.spaces, self.space)
+        if sw_tool:
+            tools.append(sw_tool)
 
         messages: list[dict] = [*self.history, {"role": "user", "content": user_content}]
         cost = 0.0
@@ -242,6 +330,8 @@ class Brain:
             for block in tool_uses:
                 if block.name == "escalate":
                     result, is_error = "Escalation isn't available right now. Answer as well as you can yourself.", True
+                elif block.name == "switch_space":
+                    result, is_error = self._model_switch(block.input.get("space", ""))
                 else:
                     self.on_status(f"Running {block.name.replace('_', ' ')}...")
                     result, is_error = self.toolbox.run(block.name, dict(block.input))
