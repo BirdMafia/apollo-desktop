@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import queue
+import sys
 import threading
 from pathlib import Path
 
@@ -94,6 +95,21 @@ def chime(kind: str = "wake") -> None:
         pass
 
 
+def enable_sharp_text() -> None:
+    """Tell Windows Apollo draws at the screen's real resolution (no blurry upscaling at 125%/150%)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # per-monitor
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
+
+
 class ApolloApp:
     def __init__(self):
         self.log_path = setup_logging()
@@ -109,9 +125,13 @@ class ApolloApp:
         from .voice.speak import Speaker
 
         self.speaker = Speaker(self.settings.voice, self.settings.speech_rate)
+        enable_sharp_text()  # before the first window, or Windows blurs it on scaled screens
         self.root = tk.Tk()
+        scale = max(1.0, self.root.winfo_fpixels("1i") / 96)
         self.window = ChatWindow(self.root, self.settings.assistant_name, on_send=lambda t: self.submit(t, spoken=False))
-        self.overlay = Overlay(self.root, enabled=self.settings.show_popup, assistant_name=self.settings.assistant_name)
+        self.overlay = Overlay(
+            self.root, enabled=self.settings.show_popup, assistant_name=self.settings.assistant_name, scale=scale
+        )
         self.brain, self.reminders, self.meter = build_core(
             self.settings,
             on_reminder=self._reminder_due,

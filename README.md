@@ -24,6 +24,8 @@ When you say "Apollo", the white planet badge appears at the top center of your 
 - **While Apollo thinks:** the waves turn solid black and move on their own.
 - **The answer:** plain white text types out quickly in a round black bubble under the badge. Short answers appear almost instantly, and long ones take 2 seconds at most. The bubble is sized to the words, with no empty space.
 
+Every change is animated smoothly. The badge fades in with a soft pop, the waves blend from white to black without a flash, and they sink back into the badge before the bubble grows out and the text types in. When the popup clears, it fades out. All edges are smoothed, and the popup stays sharp on scaled (125% or 150%) screens.
+
 Once the answer has been up long enough to read, it clears itself. Longer answers stay up longer, and if you rest the mouse on the answer, it stays. To clear it right away, click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. Apollo also says the answer out loud, and you can turn that off:
 
 - **Say it:** "stop talking" or "text only" turns the voice off. "Talk to me" or "voice on" turns it back on. These commands are handled on your PC and don't use any credit.
@@ -133,7 +135,7 @@ Edit `%APPDATA%\Apollo\settings.json`, then restart Apollo.
 | `voice` | `default` | Part of a Windows voice name, such as `Zira` or `David` |
 | `home_location` | empty | Your city, for weather and "near me" |
 | `speak_replies` | `true` | Say answers out loud. Set to `false` for text only. |
-| `show_popup` | `true` | Show the caption at the bottom of the screen |
+| `show_popup` | `true` | Show the popup at the top center of the screen |
 | `vault_dir` | `Documents\Apollo Vault` | Where memory notes are kept |
 | `spaces` | Personal, Business, Private | Memory spaces. You can add your own. |
 | `default_space` | `Personal` | The space Apollo starts in |
