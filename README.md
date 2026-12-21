@@ -18,7 +18,7 @@ There's also a typed chat window for when you don't want to talk.
 
 ## Talking back, or text only
 
-When you ask Apollo something by voice, its answer pops up as a caption at the bottom of your screen, like Skydive. It also says the answer out loud. You can turn the voice off and keep just the caption:
+When you ask Apollo something by voice, its answer pops up at the bottom of your screen, like Skydive: the Apollo Threads planet badge with a black, red and white message card beside it. The badge pulses while Apollo is listening, and a small red moon circles the planet while it thinks. It also says the answer out loud. You can turn the voice off and keep just the caption:
 
 - **Say it:** "stop talking" or "text only" turns the voice off. "Talk to me" or "voice on" turns it back on. These commands are handled on your PC and don't use any credit.
 - **Or use the tray menu:** tick or untick **Speak replies**. **Show popup** turns the caption on or off.

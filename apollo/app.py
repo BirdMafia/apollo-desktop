@@ -111,7 +111,7 @@ class ApolloApp:
         self.speaker = Speaker(self.settings.voice, self.settings.speech_rate)
         self.root = tk.Tk()
         self.window = ChatWindow(self.root, self.settings.assistant_name, on_send=lambda t: self.submit(t, spoken=False))
-        self.overlay = Overlay(self.root, enabled=self.settings.show_popup)
+        self.overlay = Overlay(self.root, enabled=self.settings.show_popup, assistant_name=self.settings.assistant_name)
         self.brain, self.reminders, self.meter = build_core(
             self.settings,
             on_reminder=self._reminder_due,
@@ -140,7 +140,7 @@ class ApolloApp:
         """Show the answer everywhere it should go, and say it if voice replies are on."""
         self.window.add_reply(answer, meta)
         if spoken:
-            self.overlay.show(self.settings.assistant_name, answer)
+            self.overlay.show(answer, self.brain.space)
             if self.settings.speak_replies:
                 self.speaker.say(answer)
 
@@ -152,14 +152,14 @@ class ApolloApp:
                 self.set_speak_replies(toggle)
                 answer = "Okay, I'll talk back again." if toggle else "Okay, text only. I'll just show my answers."
                 self.window.add_reply(answer)
-                self.overlay.show(self.settings.assistant_name, answer)
+                self.overlay.show(answer, "voice on" if toggle else "text only")
                 if toggle:
                     self.speaker.say(answer)
                 continue
             self.thinking.set()
             self.window.set_status("Thinking...")
             if spoken:
-                self.overlay.status(f"\u201c{text}\u201d  Thinking...")
+                self.overlay.thinking(text)
             meta = ""
             try:
                 reply = self.brain.ask(text, spoken=spoken)
@@ -192,7 +192,7 @@ class ApolloApp:
         def on_wake():
             chime("wake")
             self.window.set_status("Listening...")
-            self.overlay.status("Listening...")
+            self.overlay.listening()
 
         self.listener = Listener(
             on_request=lambda text: self.submit(text, spoken=True),
