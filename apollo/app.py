@@ -1,0 +1,230 @@
+"""Wires everything together: tray icon, chat window, voice, and the brain."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import threading
+from pathlib import Path
+
+import anthropic
+
+from .brain import Brain, Reply, friendly_error
+from .config import Settings, data_dir, load_settings
+from .spend import SpendMeter
+from .stores import Notes, Reminders
+from .tools import Toolbox
+
+log = logging.getLogger("apollo")
+
+VOSK_MODEL_DIRNAME = "vosk-model-small-en-us-0.15"
+
+
+def setup_logging() -> Path:
+    path = data_dir() / "apollo.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[logging.FileHandler(path, encoding="utf-8"), logging.StreamHandler()],
+    )
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    return path
+
+
+KEYRING_SERVICE = "Apollo"
+KEYRING_USER = "anthropic-api-key"
+
+
+def saved_api_key() -> str | None:
+    """The API key saved with `python -m apollo --set-key`, from Windows Credential Manager."""
+    try:
+        import keyring
+
+        return keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
+    except Exception:
+        return None
+
+
+def make_client() -> anthropic.Anthropic:
+    """Credentials, in order: ANTHROPIC_API_KEY variable, the key saved in
+    Windows Credential Manager, then an `ant auth login` sign-in."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        key = saved_api_key()
+        if key:
+            return anthropic.Anthropic(api_key=key, max_retries=2, timeout=120.0)
+    return anthropic.Anthropic(max_retries=2, timeout=120.0)
+
+
+def build_core(settings: Settings, on_reminder=None, on_status=None) -> tuple[Brain, Reminders, SpendMeter]:
+    home = data_dir()
+    meter = SpendMeter(home / "spending.json", settings.soft_limit, settings.hard_limit, settings.monthly_budget)
+    notes = Notes(home / "notes.json")
+    reminders = Reminders(home / "reminders.json", on_due=on_reminder)
+    toolbox = Toolbox(settings, notes, reminders, meter)
+    client = make_client()
+    brain = Brain(client, toolbox, meter, settings, on_status=on_status)
+    return brain, reminders, meter
+
+
+def describe(reply: Reply) -> str:
+    route = f"{reply.tier.name.title()}"
+    if reply.escalations:
+        route += " (handed up from Haiku)" if reply.escalations[0].startswith("haiku") else " (handed up)"
+    return f"{route} · ${reply.cost:.4f}"
+
+
+def chime(kind: str = "wake") -> None:
+    if os.name != "nt":
+        return
+    try:
+        import winsound
+
+        if kind == "wake":
+            winsound.Beep(880, 90)
+            winsound.Beep(1320, 90)
+        else:
+            winsound.Beep(660, 120)
+    except Exception:
+        pass
+
+
+class ApolloApp:
+    def __init__(self):
+        self.log_path = setup_logging()
+        self.settings = load_settings()
+        self._requests: "queue.Queue[tuple[str, bool]]" = queue.Queue()
+        self.thinking = threading.Event()
+        self.listening_paused = threading.Event()
+
+        import tkinter as tk
+
+        from .chat_window import ChatWindow
+        from .voice.speak import Speaker
+
+        self.speaker = Speaker(self.settings.voice, self.settings.speech_rate)
+        self.root = tk.Tk()
+        self.window = ChatWindow(self.root, self.settings.assistant_name, on_send=lambda t: self.submit(t, spoken=False))
+        self.brain, self.reminders, self.meter = build_core(
+            self.settings, on_reminder=self._reminder_due, on_status=self.window.set_status
+        )
+        self.listener = None
+
+    # -- requests ------------------------------------------------------------------
+    def submit(self, text: str, spoken: bool) -> None:
+        self.window.add_user(text)
+        self._requests.put((text, spoken))
+
+    def _worker(self) -> None:
+        while True:
+            text, spoken = self._requests.get()
+            self.thinking.set()
+            self.window.set_status("Thinking...")
+            try:
+                reply = self.brain.ask(text, spoken=spoken)
+                answer = reply.text or "Done."
+                if reply.notice:
+                    answer = f"{answer} {reply.notice}"
+                self.window.add_reply(answer, describe(reply))
+                log.info("route=%s cost=%.5f escalations=%s", reply.tier.name, reply.cost, reply.escalations)
+            except Exception as exc:
+                log.exception("Request failed")
+                answer = friendly_error(exc)
+                self.window.add_reply(answer)
+            finally:
+                self.thinking.clear()
+                self.window.set_status("Ready")
+            if spoken:
+                self.speaker.say(answer)
+
+    def _reminder_due(self, reminder: dict) -> None:
+        chime("reminder")
+        text = f"Reminder: {reminder['message']}"
+        self.window.add_reply(text)
+        self.speaker.say(text)
+
+    # -- voice ----------------------------------------------------------------------
+    def _start_voice(self) -> None:
+        try:
+            from .voice.listen import Listener
+        except ImportError as exc:
+            log.warning("Voice is off: %s", exc)
+            self.window.add_reply("Voice is off because a speech package is missing. Re-run the setup script.")
+            return
+
+        def on_wake():
+            chime("wake")
+            self.window.set_status("Listening...")
+
+        self.listener = Listener(
+            on_request=lambda text: self.submit(text, spoken=True),
+            on_wake=on_wake,
+            is_busy=lambda: self.speaker.speaking.is_set() or self.thinking.is_set() or self.listening_paused.is_set(),
+            wake_word=self.settings.wake_word,
+            vosk_model_dir=data_dir() / "models" / VOSK_MODEL_DIRNAME,
+            whisper_model=self.settings.whisper_model,
+            always_listening=self.settings.always_listening,
+        )
+        self.listener.start()
+        try:
+            import keyboard
+
+            keyboard.add_hotkey(self.settings.hotkey, self._hotkey)
+        except Exception as exc:
+            log.warning("Hotkey unavailable: %s", exc)
+
+    def _hotkey(self) -> None:
+        if self.listener:
+            self.listening_paused.clear()
+            self.listener.trigger()
+
+    # -- tray --------------------------------------------------------------------------
+    def _start_tray(self) -> None:
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except ImportError:
+            log.warning("Tray icon unavailable; showing the chat window instead.")
+            self.window.show()
+            return
+
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        draw.ellipse((4, 4, 60, 60), fill=(242, 184, 75, 255))
+        draw.polygon([(32, 14), (48, 50), (16, 50)], fill=(15, 23, 32, 255))
+
+        def toggle_pause(icon, item):
+            if self.listening_paused.is_set():
+                self.listening_paused.clear()
+            else:
+                self.listening_paused.set()
+
+        def quit_app(icon, item):
+            icon.stop()
+            self.root.after(0, self.root.destroy)
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Talk now", lambda: self._hotkey()),
+            pystray.MenuItem("Open chat", lambda: self.window.show(), default=True),
+            pystray.MenuItem("Spending this month", lambda: self.window.add_reply(self.meter.summary()) or self.window.show()),
+            pystray.MenuItem("Pause listening", toggle_pause, checked=lambda item: self.listening_paused.is_set()),
+            pystray.MenuItem("Open Apollo folder", lambda: os.startfile(str(data_dir())) if os.name == "nt" else None),
+            pystray.MenuItem("Quit", quit_app),
+        )
+        self.tray = pystray.Icon("apollo", img, self.settings.assistant_name, menu)
+        self.tray.run_detached()
+
+    # -- run ------------------------------------------------------------------------------
+    def run(self, show_window: bool = False) -> None:
+        threading.Thread(target=self._worker, name="apollo-brain", daemon=True).start()
+        self.reminders.start()
+        self._start_tray()
+        self._start_voice()
+        if show_window:
+            self.window.show()
+        else:
+            self.root.withdraw()
+        hint = f'Say "{self.settings.wake_word.title()}" or press {self.settings.hotkey}.'
+        self.window.add_reply(f"{self.settings.assistant_name} is running. {hint}")
+        self.root.mainloop()

@@ -1,0 +1,11 @@
+anthropic>=2.20
+numpy>=1.26
+psutil>=5.9
+sounddevice>=0.4.7
+vosk>=0.3.45
+faster-whisper>=1.0
+pyttsx3>=2.90
+keyboard>=0.13.5
+pystray>=0.19.5
+Pillow>=10.0
+keyring>=25.0
