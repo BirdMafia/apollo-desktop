@@ -11,7 +11,7 @@ from pathlib import Path
 import anthropic
 
 from .brain import Brain, Reply, friendly_error
-from .commands import parse_voice_toggle
+from .commands import is_dismiss, parse_voice_toggle
 from .config import Settings, data_dir, load_settings, save_settings
 from .spend import SpendMeter
 from .stores import Reminders
@@ -147,6 +147,9 @@ class ApolloApp:
     def _worker(self) -> None:
         while True:
             text, spoken = self._requests.get()
+            if spoken and is_dismiss(text):
+                self.overlay.hide()  # acknowledged: close the popup, no API call
+                continue
             toggle = parse_voice_toggle(text)
             if toggle is not None:
                 self.set_speak_replies(toggle)
@@ -208,6 +211,8 @@ class ApolloApp:
             import keyboard
 
             keyboard.add_hotkey(self.settings.hotkey, self._hotkey)
+            # Esc closes the popup while it's showing (Esc still reaches your other apps too).
+            keyboard.add_hotkey("esc", lambda: self.overlay.visible and self.overlay.hide())
         except Exception as exc:
             log.warning("Hotkey unavailable: %s", exc)
 
