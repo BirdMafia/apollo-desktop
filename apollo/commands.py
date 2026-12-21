@@ -6,8 +6,6 @@ import math
 import re
 
 FRAME_MS = 30  # popup animation frame
-CHARS_PER_SECOND = 55  # popup typing speed
-MAX_TYPING_SECONDS = 3.5  # long answers type faster so they never take longer than this
 
 _VOICE_OFF = re.compile(
     r"^\s*(?:(?:turn|switch)\s+off\s+(?:your\s+)?(?:voice|talking|speech)|(?:voice|talking|speech)\s+off|"
@@ -44,8 +42,17 @@ def is_dismiss(text: str) -> bool:
     return bool(_DISMISS.match(text))
 
 
+def typing_seconds(text: str) -> float:
+    """How long the answer takes to type out: near-instant for short answers, never more than 2 seconds."""
+    return min(2.0, 0.15 + len(text) / 140)
+
+
 def typing_step(text: str) -> int:
-    """Characters the popup reveals per frame, so long answers still finish in a few seconds."""
-    per_frame = CHARS_PER_SECOND * FRAME_MS / 1000
-    needed = len(text) / (MAX_TYPING_SECONDS * 1000 / FRAME_MS)
-    return max(1, math.ceil(max(per_frame, needed)))
+    """Characters the popup reveals per frame."""
+    frames = max(1.0, typing_seconds(text) * 1000 / FRAME_MS)
+    return max(1, math.ceil(len(text) / frames))
+
+
+def reading_seconds(text: str) -> float:
+    """How long a typed answer stays up before clearing itself: about 4 words a second plus a moment."""
+    return min(max(len(text.split()) / 4 + 2.5, 4.0), 15.0)

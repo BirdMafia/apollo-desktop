@@ -5,15 +5,15 @@ It lives at the top center of the screen.
 - Say "Apollo": the white planet badge appears with its two white outlines.
   Nothing moves until you start talking.
 - While you talk: layered white "cloudy" waves radiate from the badge in
-  every direction between the inner and outer outlines, driven by the
-  loudness of your voice, like a music visualizer.
+  every direction, driven by the loudness of your voice, like a music
+  visualizer. A white outline traces their outer edge and moves with them.
 - While Apollo thinks: the waves turn black and move on their own, still
   inside the white outer outline so they show on any wallpaper.
-- The answer: plain white text types itself out in a round black bubble
-  under the badge, sized to the words.
-
-It stays until you acknowledge it: click it, press Esc, or say "got it".
-If you don't, it fades out after a minute.
+- The answer: plain white text types itself out quickly in a round black
+  bubble under the badge, sized to the words, then clears itself once
+  you've had time to read it (longer answers stay longer; resting the
+  mouse on it keeps it up). Click it, press Esc or say "got it" to clear
+  it right away.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ import math
 import queue
 import tkinter as tk
 
-from .commands import FRAME_MS, typing_step
-from .visuals import LAYERS, bubble_radius, bubble_side_padding, pill_points, wave_polygon
+from .commands import FRAME_MS, reading_seconds, typing_step
+from .visuals import LAYERS, bubble_radius, bubble_side_padding, envelope_polygon, pill_points, wave_polygon
 
 BLACK = "#0b0b0c"
 WHITE = "#f4f4f4"
@@ -34,10 +34,10 @@ BLACK_WAVES = ["#000000", "#1b1b1e", "#2e2e33", "#44444a"]
 THINKING_FILL = "#5d5d63"  # fills the space behind the black waves so they read on dark wallpapers
 
 WIN_W = 640
-BADGE_AREA = 170
+BADGE_AREA = 172
 CORE_R = 30  # badge disk radius
 INNER_R = CORE_R + 5  # inner white outline, separating the icon from the waves
-OUTER_R = 70  # outer white outline, containing the waves
+OUTER_R = 70  # furthest the waves reach; the outer outline follows their edge
 BUBBLE_MAX_W = 560
 BUBBLE_PAD_Y = 12
 BUBBLE_GAP = 8
@@ -175,8 +175,6 @@ class Overlay:
         c = self.canvas
         cx, cy, r = self._cx, self._cy, CORE_R
         if outlines:
-            c.create_oval(cx - OUTER_R, cy - OUTER_R, cx + OUTER_R, cy + OUTER_R, outline=WHITE, width=1.6,
-                          fill="", tags="outer")
             c.create_oval(cx - INNER_R, cy - INNER_R, cx + INNER_R, cy + INNER_R, outline=WHITE, width=1.6,
                           fill=BLACK, tags="badge")
         c.create_oval(cx - r, cy - r, cx + r, cy + r, fill=BLACK, outline=WHITE, width=2, tags="badge")
@@ -203,13 +201,14 @@ class Overlay:
         else:  # thinking: black waves that move on their own
             energy = 0.7 + 0.2 * math.sin(self._t * 1.8)
             shades, t = BLACK_WAVES, self._t * 0.8
-            c.create_oval(cx - OUTER_R + 1, cy - OUTER_R + 1, cx + OUTER_R - 1, cy + OUTER_R - 1,
-                          fill=THINKING_FILL, outline="", tags="wave")
+        # The outer outline traces the edge of the waves and moves with them.
+        outline = envelope_polygon(cx, cy, INNER_R, OUTER_R, energy, t, gap=4, steps=96)
+        backing = THINKING_FILL if self._mode == "thinking" else ""
+        c.create_polygon(*outline, smooth=True, fill=backing, outline=WHITE, width=1.6, tags="wave")
         for layer in range(len(LAYERS)):
             pts = wave_polygon(cx, cy, INNER_R, OUTER_R, energy, t, layer, steps=96)
             c.create_polygon(*pts, smooth=True, fill=shades[layer], outline="", tags="wave")
         c.tag_lower("wave")
-        c.tag_raise("outer")
         c.tag_raise("badge")
 
     def _type_more(self) -> None:
@@ -217,6 +216,20 @@ class Overlay:
             return
         self._shown = min(len(self._full_text), self._shown + self._step)
         self.canvas.itemconfigure(self._text_item, text=self._full_text[: self._shown])
+        if self._shown >= len(self._full_text):
+            # Typed out: clear itself once there's been time to read it.
+            if self._hide_job:
+                self.win.after_cancel(self._hide_job)
+            self._hide_job = self.win.after(int(reading_seconds(self._full_text) * 1000), self._clear_if_idle)
+
+    def _clear_if_idle(self) -> None:
+        """Fade out, unless the mouse is resting on the answer (then wait a little longer)."""
+        x, y = self.win.winfo_pointerxy()
+        wx, wy = self.win.winfo_rootx(), self.win.winfo_rooty()
+        if wx <= x <= wx + self.win.winfo_width() and wy <= y <= wy + self.win.winfo_height():
+            self._hide_job = self.win.after(2000, self._clear_if_idle)
+        else:
+            self._fade_out()
 
     # -- showing and hiding ---------------------------------------------------------------
     def _dismiss(self) -> None:
@@ -264,7 +277,7 @@ class Overlay:
             self.win.deiconify()
             self.win.lift()
             self.visible = True
-            # It stays until you acknowledge it; this is only the fallback if you never do.
+            # Safety net: never stay up longer than this. Answers clear sooner, once read.
             self._hide_job = self.win.after(UNACKNOWLEDGED_TIMEOUT_MS, self._fade_out)
         self._t += FRAME_MS / 1000
         if self._mode in ("listening", "thinking"):

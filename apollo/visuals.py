@@ -41,6 +41,18 @@ def wave_polygon(cx: float, cy: float, inner: float, outer: float, energy: float
     return pts
 
 
+def envelope_polygon(cx: float, cy: float, inner: float, outer: float, energy: float, t: float, gap: float = 4.0,
+                     steps: int = 96) -> list[float]:
+    """An outline that hugs the outside of all the wave layers, so it moves with them."""
+    layers = [wave_polygon(cx, cy, inner, outer, energy, t, k, steps) for k in range(len(LAYERS))]
+    pts: list[float] = []
+    for i in range(steps):
+        theta = 2 * math.pi * i / steps
+        r = max(math.hypot(lp[2 * i] - cx, lp[2 * i + 1] - cy) for lp in layers) + gap
+        pts += [cx + r * math.cos(theta), cy + r * math.sin(theta)]
+    return pts
+
+
 def pill_points(x0: float, y0: float, x1: float, y1: float, radius: float, per_corner: int = 12) -> list[float]:
     """A rounded box outline; with radius = half the height it's a full pill."""
     r = max(0.0, min(radius, (x1 - x0) / 2, (y1 - y0) / 2))

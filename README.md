@@ -18,13 +18,13 @@ There's also a typed chat window for when you don't want to talk.
 
 ## Talking back, or text only
 
-When you say "Apollo", the white planet badge appears at the top center of your screen, with an inner and an outer white outline. Nothing moves until you start talking.
+When you say "Apollo", the white planet badge appears at the top center of your screen. Nothing moves until you start talking.
 
-- **While you talk:** layered white waves ripple out from the badge in every direction, between the two outlines, and follow the loudness of your voice like a music visualizer.
+- **While you talk:** layered white waves ripple out from the badge in every direction and follow the loudness of your voice, like a music visualizer. A white outline traces the waves' outer edge and moves with them.
 - **While Apollo thinks:** the waves turn black and move on their own.
-- **The answer:** plain white text types itself out in a round black bubble under the badge. The bubble is sized to the words, with no empty space.
+- **The answer:** plain white text types out quickly in a round black bubble under the badge. Short answers appear almost instantly, and long ones take 2 seconds at most. The bubble is sized to the words, with no empty space.
 
-The popup stays up until you acknowledge it. Click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. If you don't acknowledge it, it fades out after a minute. Apollo also says the answer out loud, and you can turn that off:
+Once the answer has been up long enough to read, it clears itself. Longer answers stay up longer, and if you rest the mouse on the answer, it stays. To clear it right away, click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. Apollo also says the answer out loud, and you can turn that off:
 
 - **Say it:** "stop talking" or "text only" turns the voice off. "Talk to me" or "voice on" turns it back on. These commands are handled on your PC and don't use any credit.
 - **Or use the tray menu:** tick or untick **Speak replies**. **Show popup** turns the caption on or off.

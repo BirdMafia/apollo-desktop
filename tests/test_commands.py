@@ -25,10 +25,15 @@ def test_dismiss_phrases():
         assert not is_dismiss(text), text
 
 
-def test_typing_finishes_quickly():
-    from apollo.commands import FRAME_MS, MAX_TYPING_SECONDS, typing_step
+def test_typing_is_fast_and_dynamic():
+    from apollo.commands import FRAME_MS, reading_seconds, typing_seconds, typing_step
 
+    assert typing_seconds("Opening Spotify.") < 0.3
     long = "x" * 2000
+    assert typing_seconds(long) == 2.0
     frames = len(long) / typing_step(long)
-    assert frames * FRAME_MS / 1000 <= MAX_TYPING_SECONDS + 0.1
+    assert frames * FRAME_MS / 1000 <= 2.05
     assert typing_step("hi") >= 1
+    assert reading_seconds("Done.") == 4.0
+    assert 6 < reading_seconds(" ".join(["word"] * 20)) < 9
+    assert reading_seconds(" ".join(["word"] * 400)) == 15.0
