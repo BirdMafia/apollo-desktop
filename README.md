@@ -20,8 +20,8 @@ There's also a typed chat window for when you don't want to talk.
 
 When you say "Apollo", the white planet badge appears at the top center of your screen. Nothing moves until you start talking.
 
-- **While you talk:** layered white waves ripple out from the badge in every direction and follow the loudness of your voice, like a music visualizer. A white outline traces the waves' outer edge and moves with them.
-- **While Apollo thinks:** the waves turn black and move on their own.
+- **While you talk:** solid white waves ripple out from the badge in every direction and follow the loudness of your voice, like a music visualizer. A white outline traces the waves' outer edge and moves with them.
+- **While Apollo thinks:** the waves turn solid black and move on their own.
 - **The answer:** plain white text types out quickly in a round black bubble under the badge. Short answers appear almost instantly, and long ones take 2 seconds at most. The bubble is sized to the words, with no empty space.
 
 Once the answer has been up long enough to read, it clears itself. Longer answers stay up longer, and if you rest the mouse on the answer, it stays. To clear it right away, click it, press Esc, or say "Apollo, got it" (or "thanks" or "okay"). These don't use any credit. Apollo also says the answer out loud, and you can turn that off:

@@ -4,11 +4,11 @@ It lives at the top center of the screen.
 
 - Say "Apollo": the white planet badge appears with its two white outlines.
   Nothing moves until you start talking.
-- While you talk: layered white "cloudy" waves radiate from the badge in
-  every direction, driven by the loudness of your voice, like a music
-  visualizer. A white outline traces their outer edge and moves with them.
-- While Apollo thinks: the waves turn black and move on their own, still
-  inside the white outer outline so they show on any wallpaper.
+- While you talk: solid white waves radiate from the badge in every
+  direction, driven by the loudness of your voice, like a music
+  visualizer. A white outline traces their edge and moves with them.
+- While Apollo thinks: the waves turn solid black and move on their own,
+  with the same white outline so they show on any wallpaper.
 - The answer: plain white text types itself out quickly in a round black
   bubble under the badge, sized to the words, then clears itself once
   you've had time to read it (longer answers stay longer; resting the
@@ -23,15 +23,11 @@ import queue
 import tkinter as tk
 
 from .commands import FRAME_MS, reading_seconds, typing_step
-from .visuals import LAYERS, bubble_radius, bubble_side_padding, envelope_polygon, pill_points, wave_polygon
+from .visuals import bubble_radius, bubble_side_padding, envelope_polygon, pill_points
 
 BLACK = "#0b0b0c"
 WHITE = "#f4f4f4"
 KEY = "#010203"  # see-through color (Windows)
-# Wave layers, outermost first. Tk has no per-shape transparency, so depth comes from shade.
-WHITE_WAVES = ["#7a7a80", "#a8a8ae", "#d2d2d6", "#ffffff"]
-BLACK_WAVES = ["#000000", "#1b1b1e", "#2e2e33", "#44444a"]
-THINKING_FILL = "#5d5d63"  # fills the space behind the black waves so they read on dark wallpapers
 
 WIN_W = 640
 BADGE_AREA = 172
@@ -197,17 +193,17 @@ class Overlay:
             if self._level < SPEECH_START:
                 return  # you haven't started talking: no waves
             energy = min(1.0, 0.25 + self._level)
-            shades, t = WHITE_WAVES, self._t * (1.0 + self._level)
+            t = self._t * (1.0 + self._level)
         else:  # thinking: black waves that move on their own
             energy = 0.7 + 0.2 * math.sin(self._t * 1.8)
-            shades, t = BLACK_WAVES, self._t * 0.8
-        # The outer outline traces the edge of the waves and moves with them.
-        outline = envelope_polygon(cx, cy, INNER_R, OUTER_R, energy, t, gap=4, steps=96)
-        backing = THINKING_FILL if self._mode == "thinking" else ""
-        c.create_polygon(*outline, smooth=True, fill=backing, outline=WHITE, width=1.6, tags="wave")
-        for layer in range(len(LAYERS)):
-            pts = wave_polygon(cx, cy, INNER_R, OUTER_R, energy, t, layer, steps=96)
-            c.create_polygon(*pts, smooth=True, fill=shades[layer], outline="", tags="wave")
+            t = self._t * 0.8
+        # Solid waves (one shape: the outer edge of all the wave layers), and a white outline
+        # just outside them that moves with them.
+        fill = WHITE if self._mode == "listening" else BLACK
+        body = envelope_polygon(cx, cy, INNER_R, OUTER_R, energy, t, gap=0, steps=96)
+        outline = envelope_polygon(cx, cy, INNER_R, OUTER_R, energy, t, gap=5, steps=96)
+        c.create_polygon(*outline, smooth=True, fill="", outline=WHITE, width=1.6, tags="wave")
+        c.create_polygon(*body, smooth=True, fill=fill, outline="", tags="wave")
         c.tag_lower("wave")
         c.tag_raise("badge")
 
