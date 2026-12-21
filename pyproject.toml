@@ -1,0 +1,12 @@
+[project]
+name = "apollo-desktop"
+version = "0.1.0"
+description = "Apollo: a voice assistant for your Windows desktop, powered by Claude, that picks the right model for each request."
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
